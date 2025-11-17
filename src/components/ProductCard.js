@@ -1,13 +1,15 @@
 import React from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
 
 const ProductCard = ({ product, onPress, onAddToCart }) => {
   const getOptimizedImageUrl = (url) => {
     if (url.includes('fakestoreapi.com')) {
-      // Reduz ainda mais o tamanho para mobile
+      // Converte para WebP e reduz tamanho para melhor performance
       return url
-        .replace('._AC_SL1500_.', '._AC_SL200_.')
-        .replace('.jpg', '_200x200.jpg');
+        .replace('https://fakestoreapi.com/img/', 'https://fakestoreapi.com/img/')
+        .replace('.jpg', '.webp') // Converte para WebP - melhor compressão
+        .replace('._AC_SL1500_.', '._AC_SL400_.') // Reduz qualidade
+        + '?width=400&height=400&format=webp'; // Parâmetros de otimização
     }
     return url;
   };
@@ -31,8 +33,8 @@ const ProductCard = ({ product, onPress, onAddToCart }) => {
           cache: 'force-cache' // Força cache para performance
         }} 
         style={styles.image}
-        resizeMode="contain"
-        blurRadius={0.5} // Pequeno blur durante carregamento
+        resizeMode="cover" // Mais performático que 'contain'
+        fadeDuration={300} // Transição suave
       />
       <View style={styles.info}>
         <Text style={styles.title} numberOfLines={2}>
@@ -72,26 +74,31 @@ const styles = StyleSheet.create({
   image: {
     width: 80,
     height: 80,
+    borderRadius: 4,
   },
   info: {
     flex: 1,
     marginLeft: 10,
+    justifyContent: 'space-between',
   },
   title: {
     fontSize: 14,
     fontWeight: 'bold',
     marginBottom: 5,
+    color: '#1a1a1a', // Melhor contraste para acessibilidade
+    lineHeight: 18,
   },
   price: {
     fontSize: 16,
     fontWeight: 'bold',
     color: '#2ecc71',
+    marginBottom: 4,
   },
   category: {
     fontSize: 12,
-    color: '#666',
+    color: '#666666', // Melhor contraste
     textTransform: 'capitalize',
-    marginTop: 5,
+    marginBottom: 8,
   },
   addToCartButton: {
     backgroundColor: '#007bff',
@@ -99,7 +106,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 6,
     alignSelf: 'flex-start',
-    marginTop: 8,
     marginBottom: 5,
   },
   addToCartText: {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,12 +6,15 @@ import {
   TouchableOpacity,
   FlatList,
   TextInput,
+  ActivityIndicator
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useFetchProducts } from '../src/hooks/useFetchProducts';
 import { useCart } from '../src/hooks/useCart';
 import ProductCard from '../src/components/ProductCard';
-import Loader from '../src/components/Loader';
+import ProductSkeleton from '../src/components/ProductSkeleton';
+
+const PRODUCTS_PER_PAGE = 6;
 
 export default function ProductsScreen() {
   const { products, loading, error, refetch } = useFetchProducts();
@@ -19,6 +22,7 @@ export default function ProductsScreen() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Filtra produtos baseado na busca e categoria
   const filteredProducts = useMemo(() => {
@@ -43,36 +47,78 @@ export default function ProductsScreen() {
     return filtered;
   }, [products, searchQuery, selectedCategory]);
 
+  // Paginação
+  const paginatedProducts = useMemo(() => {
+    const startIndex = (currentPage - 1) * PRODUCTS_PER_PAGE;
+    return filteredProducts.slice(startIndex, startIndex + PRODUCTS_PER_PAGE);
+  }, [filteredProducts, currentPage]);
+
+  const totalPages = Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE);
+
   // Extrai categorias únicas
   const categories = useMemo(() => {
     const uniqueCategories = [...new Set(products.map(product => product.category))];
     return ['all', ...uniqueCategories];
   }, [products]);
 
-  const handleProductPress = (product: any) => {
+  const handleProductPress = useCallback((product: any) => {
     router.push({
       pathname: '/product-detail',
       params: { 
         product: JSON.stringify(product)
       }
     });
-  };
+  }, [router]);
 
-  const handleAddToCart = (product: any) => {
+  const handleAddToCart = useCallback((product: any) => {
     addToCart(product);
-  };
+  }, [addToCart]);
 
-  if (loading) {
-    return <Loader />;
-  }
+  const handleLoadMore = useCallback(() => {
+    if (currentPage < totalPages) {
+      setCurrentPage(prev => prev + 1);
+    }
+  }, [currentPage, totalPages]);
+
+  const handleCategoryChange = useCallback((category: string) => {
+    setSelectedCategory(category);
+    setCurrentPage(1); // Reset para primeira página
+  }, []);
+
+  const handleSearchChange = useCallback((text: string) => {
+    setSearchQuery(text);
+    setCurrentPage(1);
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setSearchQuery('');
+    setSelectedCategory('all');
+    setCurrentPage(1);
+  }, []);
+
+  // Render skeleton durante loading
+  const renderSkeleton = useCallback(() => {
+    return Array.from({ length: 6 }).map((_, index) => (
+      <ProductSkeleton key={`skeleton-${index}`} />
+    ));
+  }, []);
 
   if (error) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={refetch}>
-          <Text style={styles.retryButtonText}>Tentar Novamente</Text>
-        </TouchableOpacity>
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => router.back()}>
+            <Text style={styles.backButton}>← Voltar</Text>
+          </TouchableOpacity>
+          <Text style={styles.title}>Erro</Text>
+          <View style={{ width: 50 }} />
+        </View>
+        <View style={styles.center}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={refetch}>
+            <Text style={styles.retryButtonText}>Tentar Novamente</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   }
@@ -98,7 +144,7 @@ export default function ProductsScreen() {
           style={styles.searchInput}
           placeholder="🔍 Buscar produtos..."
           value={searchQuery}
-          onChangeText={setSearchQuery}
+          onChangeText={handleSearchChange}
           clearButtonMode="while-editing"
         />
       </View>
@@ -114,7 +160,7 @@ export default function ProductsScreen() {
                 styles.categoryButton,
                 selectedCategory === item && styles.categoryButtonActive
               ]}
-              onPress={() => setSelectedCategory(item)}
+              onPress={() => handleCategoryChange(item)}
             >
               <Text style={[
                 styles.categoryButtonText,
@@ -130,9 +176,9 @@ export default function ProductsScreen() {
         />
       </View>
 
-      {/* Lista de produtos */}
+      {/* Lista de produtos com skeleton */}
       <FlatList
-        data={filteredProducts}
+        data={loading ? [] : paginatedProducts}
         renderItem={({ item }) => (
           <ProductCard 
             product={item}
@@ -140,31 +186,50 @@ export default function ProductsScreen() {
             onAddToCart={() => handleAddToCart(item)}
           />
         )}
+        ListHeaderComponent={loading ? renderSkeleton : null}
         keyExtractor={(item: any) => item.id.toString()}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.3}
+        ListFooterComponent={
+          currentPage < totalPages && !loading ? (
+            <View style={styles.loadMoreContainer}>
+              <ActivityIndicator size="small" color="#007bff" />
+              <Text style={styles.loadMoreText}>Carregando mais produtos...</Text>
+            </View>
+          ) : null
+        }
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>
-              {searchQuery || selectedCategory !== 'all' 
-                ? 'Nenhum produto encontrado para os filtros aplicados'
-                : 'Nenhum produto disponível'
-              }
-            </Text>
-            {(searchQuery || selectedCategory !== 'all') && (
-              <TouchableOpacity 
-                style={styles.clearFiltersButton}
-                onPress={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                }}
-              >
-                <Text style={styles.clearFiltersText}>Limpar Filtros</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+          !loading && (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyStateText}>
+                {searchQuery || selectedCategory !== 'all' 
+                  ? 'Nenhum produto encontrado para os filtros aplicados'
+                  : 'Nenhum produto disponível'
+                }
+              </Text>
+              {(searchQuery || selectedCategory !== 'all') && (
+                <TouchableOpacity 
+                  style={styles.clearFiltersButton}
+                  onPress={clearFilters}
+                >
+                  <Text style={styles.clearFiltersText}>Limpar Filtros</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )
         }
       />
+
+      {/* Indicador de página atual (opcional) */}
+      {totalPages > 1 && (
+        <View style={styles.paginationInfo}>
+          <Text style={styles.paginationText}>
+            Página {currentPage} de {totalPages}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -292,5 +357,27 @@ const styles = StyleSheet.create({
   clearFiltersText: {
     color: 'white',
     fontWeight: 'bold',
+  },
+  loadMoreContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadMoreText: {
+    marginLeft: 10,
+    color: '#666',
+    fontSize: 14,
+  },
+  paginationInfo: {
+    backgroundColor: 'white',
+    padding: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
+    alignItems: 'center',
+  },
+  paginationText: {
+    fontSize: 12,
+    color: '#666',
   },
 });
